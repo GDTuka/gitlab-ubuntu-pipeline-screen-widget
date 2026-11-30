@@ -1,0 +1,9 @@
+{
+  "uuid": "gitlab-pipeline-widget@gdtuka.github.io",
+  "name": "GitLab Pipeline Widget",
+  "description": "Glassmorphism desktop widget with live GitLab CI pipelines from every glab profile. Animated stage chain, carousel for long pipelines, deep color customization.",
+  "shell-version": ["51"],
+  "url": "https://github.com/GDTuka/gitlab-ubuntu-pipeline-screen-widget",
+  "settings-schema": "org.gnome.shell.extensions.gitlab-pipeline-widget",
+  "version-name": "1.0.0"
+}

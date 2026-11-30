@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.gitlab-pipeline-widget"
+          path="/org/gnome/shell/extensions/gitlab-pipeline-widget/">
+
+    <!-- Brand / status colors -->
+    <key name="brand-a" type="s"><default>'#E24329'</default><summary>Brand color (dark)</summary></key>
+    <key name="brand-b" type="s"><default>'#FC6D26'</default><summary>Brand color (main)</summary></key>
+    <key name="brand-c" type="s"><default>'#FCA326'</default><summary>Brand color (light)</summary></key>
+    <key name="fail-color" type="s"><default>'#ff5c7a'</default><summary>Failed status color</summary></key>
+    <key name="ok-color" type="s"><default>'#5eead4'</default><summary>Passed status color</summary></key>
+    <key name="text-color" type="s"><default>'#f4f6ff'</default><summary>Text color</summary></key>
+
+    <!-- Glass -->
+    <key name="tint-color" type="s"><default>'#ffffff'</default><summary>Glass tint color</summary></key>
+    <key name="tint-opacity" type="d">
+      <range min="0.0" max="1.0"/><default>0.12</default><summary>Glass tint opacity</summary>
+    </key>
+    <key name="card-opacity" type="d">
+      <range min="0.0" max="1.0"/><default>0.08</default><summary>Inner card opacity</summary>
+    </key>
+    <key name="blur-radius" type="i">
+      <range min="0" max="100"/><default>30</default><summary>Background blur radius</summary>
+    </key>
+    <key name="blur-brightness" type="d">
+      <range min="0.3" max="1.0"/><default>0.85</default><summary>Blurred background brightness</summary>
+    </key>
+    <key name="corner-radius" type="i">
+      <range min="0" max="48"/><default>22</default><summary>Corner radius</summary>
+    </key>
+    <key name="widget-width" type="i">
+      <range min="360" max="900"/><default>480</default><summary>Widget width</summary>
+    </key>
+    <key name="visible-stages" type="i">
+      <range min="3" max="9"/><default>5</default><summary>Visible stages before the carousel kicks in</summary>
+    </key>
+    <key name="animations" type="b"><default>true</default><summary>Enable animations</summary></key>
+
+    <!-- Data -->
+    <key name="glab-path" type="s"><default>'glab'</default><summary>Path to glab binary</summary></key>
+    <key name="refresh-interval" type="i">
+      <range min="5" max="600"/><default>15</default><summary>Refresh interval for active pipelines, seconds</summary>
+    </key>
+    <key name="discovery-interval" type="i">
+      <range min="15" max="3600"/><default>45</default><summary>How often to look for new pipelines, seconds</summary>
+    </key>
+    <key name="max-projects" type="i">
+      <range min="1" max="100"/><default>15</default><summary>Most recently active projects scanned per profile</summary>
+    </key>
+    <key name="max-pipelines" type="i">
+      <range min="1" max="12"/><default>4</default><summary>Maximum pipelines displayed</summary>
+    </key>
+    <key name="finished-ttl" type="i">
+      <range min="0" max="1440"/><default>15</default><summary>Keep finished pipelines visible for N minutes</summary>
+    </key>
+    <key name="only-mine" type="b"><default>false</default><summary>Only pipelines triggered by me</summary></key>
+    <key name="excluded-hosts" type="as"><default>[]</default><summary>glab hosts to ignore</summary></key>
+    <key name="project-filter" type="s"><default>''</default><summary>Regex: only projects whose path matches</summary></key>
+
+    <!-- Placement -->
+    <key name="pos-x" type="i"><default>-1</default><summary>X position (-1 = auto)</summary></key>
+    <key name="pos-y" type="i"><default>-1</default><summary>Y position (-1 = auto)</summary></key>
+    <key name="lock-position" type="b"><default>false</default><summary>Disable dragging</summary></key>
+  </schema>
+</schemalist>
