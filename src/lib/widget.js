@@ -14,10 +14,11 @@ import Cairo from 'cairo';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {RoundedMaskEffect} from './effects.js';
-import {isActive} from './poller.js';
 
 const LINE_MS = 1200;
 const SCROLL_MS = 700;
+const WIDGET_HEIGHT = 560;
+const STAGE_TOP = 16;
 
 // ---------------------------------------------------------------- helpers
 
@@ -48,7 +49,7 @@ const STATUS_LABEL = {
     running: 'running', pending: 'pending', created: 'created',
     waiting_for_resource: 'waiting', preparing: 'preparing', scheduled: 'scheduled',
     success: 'passed', failed: 'failed', canceled: 'canceled', skipped: 'skipped',
-    manual: 'manual',
+    manual: 'manual', canceling: 'canceling',
 };
 
 /** Read every visual setting into one plain object. */
@@ -388,13 +389,12 @@ class StageChain extends St.BoxLayout {
 
         const discrete = new Clutter.ScrollController({
             flags: Clutter.ScrollControllerFlags.DISCRETE |
-                Clutter.ScrollControllerFlags.SCROLL_VERTICAL |
                 Clutter.ScrollControllerFlags.SCROLL_HORIZONTAL,
         });
-        discrete.connect('scroll', (_c, _sp, _src, dx, dy) => {
-            const d = dx || dy;
-            if (d)
-                this._nudge(d > 0 ? 1 : -1);
+        discrete.connect('scroll', (_c, _sp, _src, dx) => {
+            if (!this._scroll || !dx)
+                return Clutter.EVENT_PROPAGATE;
+            this._nudge(dx > 0 ? 1 : -1);
             return Clutter.EVENT_STOP;
         });
         this._viewport.add_action(discrete);
@@ -404,6 +404,8 @@ class StageChain extends St.BoxLayout {
                 Clutter.ScrollControllerFlags.PHYSICAL_DIRECTION,
         });
         smooth.connect('scroll', (_c, _sp, _src, dx) => {
+            if (!this._scroll || !dx)
+                return Clutter.EVENT_PROPAGATE;
             this._acc += dx;
             if (Math.abs(this._acc) >= 1) {
                 this._nudge(this._acc > 0 ? 1 : -1);
@@ -426,7 +428,7 @@ class StageChain extends St.BoxLayout {
         const nav = (28 + 6) * sf;
         const viewW = this._scroll ? this._innerWidth - 2 * nav : this._innerWidth;
         const slotW = this._scroll ? viewW / this._theme.visible : viewW / n;
-        return {viewW, slotW, H: 48 * sf};
+        return {viewW, slotW, H: (48 + STAGE_TOP) * sf};
     }
 
     setTheme(theme, innerWidth) {
@@ -458,17 +460,17 @@ class StageChain extends St.BoxLayout {
             if (i < stages.length - 1) {
                 const cw = Math.max(4, slotW - 30 * sf);
                 connector = new Connector(this._theme, cw);
-                connector.set_position(slotW / 2 + 15 * sf, 11 * sf);
+                connector.set_position(slotW / 2 + 15 * sf, (11 + STAGE_TOP) * sf);
                 slot.add_child(connector);
             }
             const node = new StageNode(this._theme);
-            node.set_position(slotW / 2 - 12 * sf, 0);
+            node.set_position(slotW / 2 - 12 * sf, STAGE_TOP * sf);
             slot.add_child(node);
             const label = new St.Label({
                 style_class: 'gpw-stage-label',
                 text: st.name,
                 x: 2 * sf,
-                y: 30 * sf,
+                y: (30 + STAGE_TOP) * sf,
                 width: slotW - 4 * sf,
             });
             label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
@@ -666,7 +668,7 @@ class PipelineCard extends St.BoxLayout {
             cur = n - 1;
         let secs = 0;
         if (pl.startedAt)
-            secs = ((pl.finishedAt ?? (isActive(pl.status) ? Date.now() : pl.updatedAt)) - pl.startedAt) / 1000;
+            secs = (Date.now() - pl.startedAt) / 1000;
         this._time.text = `${Math.min(cur + 1, n)}/${n} · ${fmtDuration(secs)}`;
     }
 });
@@ -756,9 +758,18 @@ export const PipelineWidget = GObject.registerClass({
         this._content.add_child(this._header);
 
         this._list = new St.BoxLayout({style_class: 'gpw-list', orientation: Clutter.Orientation.VERTICAL, x_expand: true});
-        this._content.add_child(this._list);
+        const scroll = new St.ScrollView({
+            x_expand: true,
+            y_expand: true,
+            min_height: 0,
+            overlay_scrollbars: true,
+            hscrollbar_policy: St.PolicyType.NEVER,
+            vscrollbar_policy: St.PolicyType.AUTOMATIC,
+        });
+        scroll.set_child(this._list);
+        this._content.add_child(scroll);
         this._footer = new St.Label({style_class: 'gpw-footer', visible: false});
-        this._footer.clutter_text.line_wrap = true;
+        this._footer.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         this._content.add_child(this._footer);
 
         // Drag by header.
@@ -769,7 +780,6 @@ export const PipelineWidget = GObject.registerClass({
                 return;
             }
             this._dragFrom = [this.x, this.y];
-            this._grab = global.stage.grab(this);
         });
         this._pan.connect('pan-update', () => {
             if (!this._dragFrom)
@@ -778,17 +788,23 @@ export const PipelineWidget = GObject.registerClass({
             const c = this._pan.get_centroid_abs();
             this.set_position(Math.round(this._dragFrom[0] + c.x - b.x), Math.round(this._dragFrom[1] + c.y - b.y));
         });
-        const endDrag = () => {
-            this._grab?.dismiss();
-            this._grab = null;
-            if (this._dragFrom) {
-                this._dragFrom = null;
-                this._settings.set_int('pos-x', Math.round(this.x));
-                this._settings.set_int('pos-y', Math.round(this.y));
-            }
-        };
-        this._pan.connect('end', endDrag);
-        this._pan.connect('cancel', endDrag);
+        this._pan.connect('end', () => {
+            if (!this._dragFrom)
+                return;
+            this._dragFrom = null;
+            const settings = extension.getSettings();
+            settings.delay();
+            settings.set_int('pos-x', Math.round(this.x));
+            settings.set_int('pos-y', Math.round(this.y));
+            settings.apply();
+        });
+        this._pan.connect('cancel', () => {
+            if (!this._dragFrom)
+                return;
+            const [x, y] = this._dragFrom;
+            this._dragFrom = null;
+            this.set_position(x, y);
+        });
         this._header.add_action(this._pan);
 
         this.connect('notify::allocation', () => this._syncGlass());
@@ -797,7 +813,7 @@ export const PipelineWidget = GObject.registerClass({
 
         this._settingsId = this._settings.connect('changed', (_s, key) => {
             if (['pos-x', 'pos-y', 'lock-position', 'refresh-interval', 'discovery-interval',
-                'max-projects', 'finished-ttl', 'only-mine', 'excluded-hosts',
+                'max-projects', 'only-mine', 'excluded-hosts',
                 'project-filter', 'glab-path', 'max-pipelines'].includes(key))
                 return;
             this._applyTheme();
@@ -820,8 +836,6 @@ export const PipelineWidget = GObject.registerClass({
         if (this._settingsId)
             this._settings.disconnect(this._settingsId);
         this._settingsId = 0;
-        this._grab?.dismiss();
-        this._grab = null;
     }
 
     get _innerWidth() {
@@ -832,7 +846,7 @@ export const PipelineWidget = GObject.registerClass({
 
     _applyTheme() {
         const t = this._theme = readTheme(this._settings);
-        this.width = t.width * t.sf;
+        this.set_size(t.width * t.sf, WIDGET_HEIGHT * t.sf);
         const R = t.radius;
         this._tint.style = `border-radius: ${R}px; background-color: ${rgba(t.tint, t.tintOpacity)}; ` +
             `border: 1px solid rgba(255,255,255,0.22); box-shadow: 0 20px 50px rgba(5,8,30,0.45);`;
@@ -920,7 +934,7 @@ export const PipelineWidget = GObject.registerClass({
             lines.push('Нет активных пайплайнов');
         for (const e of state.errors)
             lines.push(`${e.host}: ${e.message}`);
-        this._footer.text = lines.join('\n');
+        this._footer.text = lines.join(' · ');
         this._footer.visible = lines.length > 0;
     }
 });

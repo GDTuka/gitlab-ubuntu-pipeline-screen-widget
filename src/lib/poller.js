@@ -1,4 +1,4 @@
-// Polls every glab host for running / recently finished pipelines and builds
+// Polls every glab host for active pipelines and builds
 // a normalized model for the widget. Pure Gio/GLib — testable with `gjs -m`.
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
@@ -7,7 +7,7 @@ import {glabApi, listGlabHosts} from './glab.js';
 
 const ACTIVE = new Set([
     'created', 'waiting_for_resource', 'preparing', 'pending', 'running',
-    'scheduled', 'waiting_for_callback',
+    'scheduled', 'waiting_for_callback', 'canceling',
 ]);
 const QUEUED_JOB = new Set([
     'created', 'waiting_for_resource', 'preparing', 'pending', 'scheduled',
@@ -85,7 +85,7 @@ export class Poller {
         this._destroyed = false;
         this._settingsIds = [
             'refresh-interval', 'only-mine', 'excluded-hosts', 'project-filter',
-            'max-projects', 'finished-ttl', 'glab-path',
+            'max-projects', 'max-pipelines', 'glab-path',
         ].map(k => settings.connect(`changed::${k}`, () => this.restart(true)));
     }
 
@@ -212,56 +212,44 @@ export class Poller {
                 .then(list => list.map(pl => ({pl, p})))
                 .catch(() => [])));
 
-        const ttlMs = this._settings.get_int('finished-ttl') * 60 * 1000;
         for (const {pl, p} of lists.flat()) {
             const key = `${h.name}#${pl.id}`;
-            const fresh = isActive(pl.status) ||
-                Date.now() - Date.parse(pl.updated_at) < ttlMs;
-            if (!fresh || h.pipelines.has(key))
+            if (!isActive(pl.status) || h.pipelines.has(key))
                 continue;
             h.pipelines.set(key, {
                 key, host: h.name, hostLabel: h.label, projectId: p.id,
                 project: p.name, projectPath: p.path, id: pl.id, iid: pl.iid,
                 ref: pl.ref, sha: (pl.sha || '').slice(0, 8), status: pl.status,
                 webUrl: pl.web_url, updatedAt: Date.parse(pl.updated_at),
-                startedAt: null, finishedAt: null, stages: [], fetched: false,
+                startedAt: null, stages: [],
             });
         }
     }
 
     async _updatePipelines(h, api) {
-        const ttlMs = this._settings.get_int('finished-ttl') * 60 * 1000;
         const tasks = [];
         for (const pl of h.pipelines.values()) {
-            if (!isActive(pl.status) && pl.fetched)
-                continue;
             tasks.push((async () => {
                 const base = `projects/${pl.projectId}/pipelines/${pl.id}`;
-                const [detail, jobs, bridges] = await Promise.all([
-                    api(base),
+                const detail = await api(base);
+                if (!isActive(detail.status)) {
+                    h.pipelines.delete(pl.key);
+                    return;
+                }
+                pl.status = detail.status;
+                pl.startedAt = detail.started_at ? Date.parse(detail.started_at) : null;
+                pl.updatedAt = Date.parse(detail.updated_at) || pl.updatedAt;
+                const [jobs, bridges] = await Promise.all([
                     api(`${base}/jobs?per_page=100`),
                     api(`${base}/bridges?per_page=100`).catch(() => []),
                 ]);
-                pl.status = detail.status;
-                pl.startedAt = detail.started_at ? Date.parse(detail.started_at) : null;
-                pl.finishedAt = detail.finished_at ? Date.parse(detail.finished_at) : null;
-                pl.updatedAt = Date.parse(detail.updated_at) || pl.updatedAt;
-                pl.user = detail.user?.username ?? null;
                 pl.stages = buildStages([...jobs, ...bridges]);
-                pl.fetched = true;
             })().catch(e => {
                 if (e.status === 404)
                     h.pipelines.delete(pl.key);
             }));
         }
         await Promise.all(tasks);
-
-        const now = Date.now();
-        for (const [key, pl] of h.pipelines) {
-            const end = pl.finishedAt ?? pl.updatedAt;
-            if (!isActive(pl.status) && now - end > ttlMs)
-                h.pipelines.delete(key);
-        }
     }
 
     _emit(hostCount) {
@@ -271,15 +259,15 @@ export class Poller {
             if (h.error)
                 errors.push({host: h.name, message: h.error});
             for (const pl of h.pipelines.values()) {
-                if (pl.fetched && pl.stages.length)
+                if (pl.stages.length)
                     all.push(pl);
             }
         }
-        const rank = s => (s === 'running' ? 0 : isActive(s) ? 1 : 2);
+        const rank = s => s === 'running' ? 0 : 1;
         all.sort((a, b) => rank(a.status) - rank(b.status) || b.updatedAt - a.updatedAt);
         this._onUpdate({
             pipelines: all.slice(0, this._settings.get_int('max-pipelines')),
-            running: all.filter(p => isActive(p.status)).length,
+            running: all.length,
             hosts: hostCount,
             errors,
             checkedAt: Date.now(),

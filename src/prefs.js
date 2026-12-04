@@ -191,7 +191,6 @@ export default class GitLabPipelineWidgetPrefs extends ExtensionPreferences {
         const what = new Adw.PreferencesGroup({title: 'Какие пайплайны показывать'});
         what.add(this._switchRow(settings, 'only-mine', 'Только мои', 'Пайплайны, запущенные текущим пользователем glab'));
         what.add(this._spinRow(settings, 'max-pipelines', 'Максимум на виджете', 1, 12, 1));
-        what.add(this._spinRow(settings, 'finished-ttl', 'Показывать завершённые, минут', 0, 1440, 1, {subtitle: '0 — только идущие'}));
         what.add(this._spinRow(settings, 'max-projects', 'Проектов на профиль', 1, 100, 1, {subtitle: 'Самые активные проекты, в которых вы участник'}));
         what.add(this._entryRow(settings, 'project-filter', 'Фильтр проектов (regex по пути)'));
         page.add(what);

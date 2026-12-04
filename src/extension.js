@@ -90,17 +90,14 @@ export default class GitLabPipelineWidgetExtension extends Extension {
         let x = this._settings.get_int('pos-x');
         let y = this._settings.get_int('pos-y');
         const wa = Main.layoutManager.getWorkAreaForMonitor(Main.layoutManager.primaryIndex);
-        const [width] = w.get_preferred_width(-1);
-        const ww = Math.max(width, w.width);
-        if (x < 0 || y < 0) {
-            x = wa.x + wa.width - ww - 48;
-            y = wa.y + 48;
-        }
+        if (!wa)
+            return;
         // Keep it reachable if monitors changed.
         const inside = Main.layoutManager.monitors.some(m =>
-            x + 40 > m.x && x < m.x + m.width - 40 && y >= m.y - 10 && y < m.y + m.height - 40);
-        if (!inside) {
-            x = wa.x + wa.width - ww - 48;
+            x + w.width >= m.x + 40 && x <= m.x + m.width - 40 &&
+            y >= m.y && y <= m.y + m.height - 40);
+        if ((x === -1 && y === -1) || !inside) {
+            x = wa.x + wa.width - w.width - 48;
             y = wa.y + 48;
         }
         w.set_position(Math.round(x), Math.round(y));

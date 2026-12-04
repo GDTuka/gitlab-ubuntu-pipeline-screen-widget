@@ -50,9 +50,6 @@
     <key name="max-pipelines" type="i">
       <range min="1" max="12"/><default>4</default><summary>Maximum pipelines displayed</summary>
     </key>
-    <key name="finished-ttl" type="i">
-      <range min="0" max="1440"/><default>15</default><summary>Keep finished pipelines visible for N minutes</summary>
-    </key>
     <key name="only-mine" type="b"><default>false</default><summary>Only pipelines triggered by me</summary></key>
     <key name="excluded-hosts" type="as"><default>[]</default><summary>glab hosts to ignore</summary></key>
     <key name="project-filter" type="s"><default>''</default><summary>Regex: only projects whose path matches</summary></key>
