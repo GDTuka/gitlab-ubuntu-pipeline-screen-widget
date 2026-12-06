@@ -17,7 +17,7 @@ import {RoundedMaskEffect} from './effects.js';
 
 const LINE_MS = 1200;
 const SCROLL_MS = 700;
-const WIDGET_HEIGHT = 560;
+const VISIBLE_PIPELINES = 5;
 const STAGE_TOP = 16;
 
 // ---------------------------------------------------------------- helpers
@@ -359,8 +359,8 @@ class StageChain extends St.BoxLayout {
         this._names = '';
         this._slots = [];
         this._statuses = [];
-        this._cur = 0;
-        this._delta = 0;
+        this._cur = -1;
+        this._first = 0;
         this._pending = new Map();
 
         const mkBtn = (icon, label, dir) => {
@@ -425,7 +425,7 @@ class StageChain extends St.BoxLayout {
     _geometry() {
         const sf = this._theme.sf;
         const n = Math.max(1, this._slots.length || 1);
-        const nav = (28 + 6) * sf;
+        const nav = this._prev.get_preferred_width(-1)[1] + this.get_theme_node().get_length('spacing');
         const viewW = this._scroll ? this._innerWidth - 2 * nav : this._innerWidth;
         const slotW = this._scroll ? viewW / this._theme.visible : viewW / n;
         return {viewW, slotW, H: (48 + STAGE_TOP) * sf};
@@ -457,8 +457,8 @@ class StageChain extends St.BoxLayout {
         this._slots = stages.map((st, i) => {
             const slot = new St.Widget({x: i * slotW, y: 0, width: slotW, height: H, layout_manager: new Clutter.FixedLayout()});
             let connector = null;
-            if (i < stages.length - 1) {
-                const cw = Math.max(4, slotW - 30 * sf);
+            const cw = slotW - 30 * sf;
+            if (i < stages.length - 1 && cw > 0) {
                 connector = new Connector(this._theme, cw);
                 connector.set_position(slotW / 2 + 15 * sf, (11 + STAGE_TOP) * sf);
                 slot.add_child(connector);
@@ -469,12 +469,15 @@ class StageChain extends St.BoxLayout {
             const label = new St.Label({
                 style_class: 'gpw-stage-label',
                 text: st.name,
+                x_align: Clutter.ActorAlign.CENTER,
+            });
+            label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+            slot.add_child(new St.Bin({
                 x: 2 * sf,
                 y: (30 + STAGE_TOP) * sf,
                 width: slotW - 4 * sf,
-            });
-            label.clutter_text.ellipsize = Pango.EllipsizeMode.END;
-            slot.add_child(label);
+                child: label,
+            }));
             this._track.add_child(slot);
             return {slot, node, label, connector};
         });
@@ -534,31 +537,28 @@ class StageChain extends St.BoxLayout {
         let cur = stages.findIndex(s => s.status !== 'success' && s.status !== 'skipped');
         if (cur < 0)
             cur = stages.length - 1;
-        if (cur !== this._cur)
-            this._delta = 0;
-        this._cur = cur;
-        this._scrollTo(anim, delayed.size > 0);
+        if (rebuilt || cur !== this._cur) {
+            this._cur = cur;
+            this._scrollTo(cur - Math.floor(this._theme.visible / 2), anim, delayed.size > 0);
+        }
     }
 
     _nudge(dir) {
         if (!this._scroll)
             return;
-        const n = this._slots.length;
-        const c = Math.max(0, Math.min(n - 1, this._cur + this._delta + dir));
-        this._delta = c - this._cur;
-        this._scrollTo(this._theme.anim, false);
+        this._scrollTo(this._first + dir, this._theme.anim, false);
     }
 
-    _scrollTo(animate, afterLine) {
-        if (!this._scroll) {
-            this._track.remove_all_transitions();
-            this._track.x = 0;
-            return;
-        }
-        const {viewW, slotW} = this._geometry();
-        const n = this._slots.length;
-        const c = Math.max(0, Math.min(n - 1, this._cur + this._delta));
-        const x = Math.round(viewW / 2 - (c + 0.5) * slotW);
+    _scrollTo(first, animate, afterLine) {
+        const last = Math.max(0, this._slots.length - this._theme.visible);
+        this._first = Math.max(0, Math.min(first, last));
+        this._prev.reactive = this._prev.can_focus = this._first > 0;
+        this._next.reactive = this._next.can_focus = this._first < last;
+        this._prev.opacity = this._prev.reactive ? 255 : 100;
+        this._next.opacity = this._next.reactive ? 255 : 100;
+
+        const {slotW} = this._geometry();
+        const x = -this._first * slotW;
         if (!animate) {
             this._track.remove_all_transitions();
             this._track.x = x;
@@ -675,6 +675,26 @@ class PipelineCard extends St.BoxLayout {
 
 // ---------------------------------------------------------------- widget
 
+const PipelineScrollView = GObject.registerClass(
+class PipelineScrollView extends St.ScrollView {
+    vfunc_get_preferred_height(forWidth) {
+        const [min, natural] = super.vfunc_get_preferred_height(forWidth);
+        const list = this.get_child();
+        if (!list || list.get_n_children() <= VISIBLE_PIPELINES)
+            return [min, natural];
+
+        const theme = this.get_theme_node();
+        const listTheme = list.get_theme_node();
+        const cardWidth = listTheme.adjust_for_width(theme.adjust_for_width(forWidth));
+        let height = (VISIBLE_PIPELINES - 1) * listTheme.get_length('spacing');
+        for (const card of list.get_children().slice(0, VISIBLE_PIPELINES))
+            height += card.get_preferred_height(cardWidth)[1];
+        [, height] = listTheme.adjust_preferred_height(height, height);
+        [, height] = theme.adjust_preferred_height(height, height);
+        return [Math.min(min, height), height];
+    }
+});
+
 export const PipelineWidget = GObject.registerClass({
     Signals: {'refresh-requested': {}},
 }, class PipelineWidget extends St.Widget {
@@ -758,16 +778,17 @@ export const PipelineWidget = GObject.registerClass({
         this._content.add_child(this._header);
 
         this._list = new St.BoxLayout({style_class: 'gpw-list', orientation: Clutter.Orientation.VERTICAL, x_expand: true});
-        const scroll = new St.ScrollView({
+        this._scroll = new PipelineScrollView({
+            style_class: 'gpw-scroll',
             x_expand: true,
-            y_expand: true,
             min_height: 0,
+            visible: false,
             overlay_scrollbars: true,
             hscrollbar_policy: St.PolicyType.NEVER,
             vscrollbar_policy: St.PolicyType.AUTOMATIC,
         });
-        scroll.set_child(this._list);
-        this._content.add_child(scroll);
+        this._scroll.set_child(this._list);
+        this._content.add_child(this._scroll);
         this._footer = new St.Label({style_class: 'gpw-footer', visible: false});
         this._footer.clutter_text.ellipsize = Pango.EllipsizeMode.END;
         this._content.add_child(this._footer);
@@ -846,7 +867,7 @@ export const PipelineWidget = GObject.registerClass({
 
     _applyTheme() {
         const t = this._theme = readTheme(this._settings);
-        this.set_size(t.width * t.sf, WIDGET_HEIGHT * t.sf);
+        this.width = t.width * t.sf;
         const R = t.radius;
         this._tint.style = `border-radius: ${R}px; background-color: ${rgba(t.tint, t.tintOpacity)}; ` +
             `border: 1px solid rgba(255,255,255,0.22); box-shadow: 0 20px 50px rgba(5,8,30,0.45);`;
@@ -928,6 +949,7 @@ export const PipelineWidget = GObject.registerClass({
             }
             card.update(pl, animate && !isNew);
         });
+        this._scroll.visible = this._cards.size > 0;
 
         const lines = [];
         if (state.pipelines.length === 0)

@@ -48,7 +48,7 @@
       <range min="1" max="100"/><default>15</default><summary>Most recently active projects scanned per profile</summary>
     </key>
     <key name="max-pipelines" type="i">
-      <range min="1" max="12"/><default>4</default><summary>Maximum pipelines displayed</summary>
+      <range min="1" max="12"/><default>10</default><summary>Maximum pipelines displayed</summary>
     </key>
     <key name="only-mine" type="b"><default>false</default><summary>Only pipelines triggered by me</summary></key>
     <key name="excluded-hosts" type="as"><default>[]</default><summary>glab hosts to ignore</summary></key>

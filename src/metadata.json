@@ -5,6 +5,6 @@
   "shell-version": ["51"],
   "url": "https://github.com/GDTuka/gitlab-ubuntu-pipeline-screen-widget",
   "settings-schema": "org.gnome.shell.extensions.gitlab-pipeline-widget",
-  "version": 2,
-  "version-name": "1.0.1"
+  "version": 3,
+  "version-name": "1.0.2"
 }
